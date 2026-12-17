@@ -196,7 +196,7 @@ Progress is written to stderr to avoid interfering with git protocol communicati
 
 ## Build
 
-`npm run make` builds both binaries for the host:
+`npm run make` builds every binary for the host:
 
 ```bash
 npm run make
@@ -206,20 +206,39 @@ Or one at a time:
 
 ```bash
 npm run make:gip
+npm run make:git+pear
 npm run make:git-remote-git+pear
 ```
 
-Each of those runs the matching `make:<bin>:<host>` script, which is a plain
-`bare-build` invocation. `out/` comes out as a ready-to-stage deployment
-folder:
+Hosts other than the current one are passed as arguments, or as a `HOST`
+environment variable, which is how CI drives one host per job:
+
+```bash
+npm run make -- linux-arm64 win32-x64
+HOST=linux-arm64 npm run make
+```
+
+Builds land under `out/make/<host>`:
 
 ```
-out/
+out/make/
+  darwin-arm64/
+    gip
+    git+pear
+    git-remote-git+pear
+```
+
+`npm run release` turns those into the deployment folder `pear stage` reads,
+taking the manifest from the repo's own `package.json`:
+
+```
+out/release/
   package.json
   by-arch/
     darwin-arm64/
       app/
         gip
+        git+pear
         git-remote-git+pear
 ```
 
