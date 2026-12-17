@@ -8,7 +8,10 @@ const { create, killPoints, random, ITERS } = require('./helpers/chaos')
 // one kill point, with the same object count and sizes, in every kill test whose helper prints
 // the marker. GIP_CHAOS_ITERS=<n> adds n seeded random kill points per test.
 
-const TIMEOUT = 180_000 + ITERS * 20_000
+// Each kill point is a push, a rerun and an ls-remote over a ref set that grows with every
+// iteration, so the heaviest test here runs ~80s on a CI linux runner and twice that on a macOS
+// one. 180s left no margin for the slower host: the budget is the runner's, not the test's.
+const TIMEOUT = 300_000 + ITERS * 20_000
 const REFSPECS = ['refs/heads/*:refs/heads/*', 'refs/tags/*:refs/tags/*']
 
 const PUSH_MARKERS = [

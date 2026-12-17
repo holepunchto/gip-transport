@@ -53,13 +53,16 @@ jobs:
         run: npm test
 
       - name: Build Local Runtime
+        env:
+          HOST: ${{ matrix.host }}
         run: npm run make
 
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: ${{ matrix.host }}
-          path: out/by-arch/app/${{ matrix.host }}/
+          path: out/make/${{ matrix.host }}/
+          if-no-files-found: error
 
   git:
     name: git suite ${{ matrix.host }}
@@ -98,15 +101,15 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          path: out
+          path: out/make
 
       - name: Build release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          chmod +x out/darwin-*/gip out/linux-*/gip
-          chmod +x out/darwin-*/git-remote-git+pear out/linux-*/git-remote-git+pear
-          chmod +x out/darwin-*/git+pear out/linux-*/git+pear
+          chmod +x out/make/darwin-*/gip out/make/linux-*/gip
+          chmod +x out/make/darwin-*/git-remote-git+pear out/make/linux-*/git-remote-git+pear
+          chmod +x out/make/darwin-*/git+pear out/make/linux-*/git+pear
 
           npm run release
 

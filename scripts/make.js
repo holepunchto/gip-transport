@@ -4,112 +4,95 @@
 const os = require('os')
 const fs = require('fs')
 const path = require('path')
-const { spawnSync } = require('child_process')
+const build = require('bare-build')
+const HOSTS = require('./hosts')
 
 const root = path.resolve(__dirname, '..')
 const pkg = require(path.join(root, 'package.json'))
 
-const supported = new Set([
-  'darwin-arm64',
-  'darwin-x64',
-  'linux-arm64',
-  'linux-x64',
-  'win32-arm64',
-  'win32-x64'
-])
-
+const out = path.join(root, 'out', 'make')
 const bins = Object.keys(pkg.bin)
+const here = `${os.platform()}-${os.arch()}`
 
-const argv = process.argv.slice(2)
-let host = `${os.platform()}-${os.arch()}`
-const selected = []
-
-for (let i = 0; i < argv.length; i++) {
-  const arg = argv[i]
-  if (arg === '--host') {
-    host = argv[++i]
-  } else if (arg.startsWith('--host=')) {
-    host = arg.slice('--host='.length)
-  } else if (bins.includes(arg)) {
-    selected.push(arg)
-  } else {
-    console.error(`Unknown argument: ${arg}`)
-    console.error(`Usage: node scripts/make.js [--host <host>] [${bins.join('] [')}]`)
-    process.exit(1)
-  }
-}
-
-if (!supported.has(host)) {
-  console.error(`Unsupported platform/arch: ${host}`)
-  console.error(`Supported targets: ${[...supported].join(', ')}`)
+main().catch((err) => {
+  console.error(err.message)
   process.exit(1)
+})
+
+async function main() {
+  const { hosts, selected } = parse(process.argv.slice(2))
+
+  for (const host of hosts) {
+    for (const bin of selected) await make(bin, host)
+  }
 }
 
-const isWindows = os.platform() === 'win32'
-const opts = { cwd: root, stdio: 'inherit' }
-const deployment = path.join(root, 'out')
+function parse(argv) {
+  const hosts = []
+  const selected = []
 
-for (const bin of selected.length > 0 ? selected : bins) {
-  if (bin === 'gip-transport') continue
-  const script = `make:${bin}:${host}`
-  const command = pkg.scripts[script]
-  if (!command) {
-    console.error(`Missing package.json script: ${script}`)
-    process.exit(1)
+  for (const arg of argv) {
+    if (HOSTS.includes(arg)) hosts.push(arg)
+    else if (bins.includes(arg)) selected.push(arg)
+    else fail(`Unknown argument: ${arg}\nUsage: npm run make -- [host...] [bin...]`)
   }
 
-  const res = isWindows
-    ? spawnSync(`npm.cmd run ${script}`, { ...opts, shell: true })
-    : spawnSync('npm', ['run', script], opts)
-  if (res.error) {
-    console.error(res.error.message)
-    process.exit(1)
-  }
-  if (res.status !== 0) process.exit(res.status || 1)
+  const { HOST } = process.env
 
-  restoreName(command)
-}
-
-writeManifest()
-
-// The updater reads /package.json off the upgrade drive to work out whether a
-// staged build is newer than the one running, so the deployment folder needs a
-// manifest alongside by-arch/. This is also where pear.json and the upgrade
-// link belong once a key has been allocated with `pear touch`.
-function writeManifest() {
-  const manifest = {
-    name: pkg.name,
-    productName: pkg.productName,
-    version: pkg.version,
-    description: pkg.description
+  if (hosts.length === 0 && HOST) {
+    if (HOSTS.includes(HOST) === false) fail(`HOST=${HOST} is not ${HOSTS.join(', ')}`)
+    hosts.push(HOST)
   }
 
-  fs.mkdirSync(deployment, { recursive: true })
-  fs.writeFileSync(path.join(deployment, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
+  if (hosts.length === 0) {
+    if (HOSTS.includes(here) === false) fail(`Unsupported platform/arch: ${here}`)
+    hosts.push(here)
+  }
+
+  return { hosts, selected: selected.length > 0 ? selected : bins }
 }
 
-// bare-build slugifies --name when it writes the executable, which turns
-// git-remote-git+pear into git-remote-git-pear. Git only ever looks for a
-// helper named exactly after the URL scheme, so the built binary is renamed
-// back. The name and output directory are read from the build command itself
-// so the two never drift apart.
-function restoreName(command) {
-  const name = /--name\s+(\S+)/.exec(command)?.[1]
-  const out = /--out\s+(\S+)/.exec(command)?.[1]
-  if (!name || !out) return
+async function make(bin, host) {
+  const defer = HOSTS.filter((name) => name !== host).map((name) => `bare-build-${name}`)
 
-  const ext = host.startsWith('win32') ? '.exe' : ''
-  const built = path.resolve(root, out, slugify(name) + ext)
-  const wanted = path.resolve(root, out, name + ext)
-  if (built === wanted) return
+  console.log(`${bin} ${host}`)
 
-  fs.renameSync(built, wanted)
-  console.log(`renamed ${path.basename(built)} to ${path.basename(wanted)}`)
+  const building = build(path.join(root, pkg.bin[bin]), {
+    format: 'executable',
+    name: bin,
+    base: root,
+    out,
+    hosts: [host],
+    defer
+  })
+
+  for await (const { type, path: at } of building) {
+    if (type === 'executable') console.log(`  ${place(at, bin, host)}`)
+  }
 }
 
-function slugify(input) {
-  return input
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .toLowerCase()
+// bare-build slugifies --name, turning git-remote-git+pear into
+// git-remote-git-pear, and writes Apple builds to out/make/darwin rather than
+// out/make/<host>. Git only ever looks for a helper named exactly after the URL
+// scheme, and the release and CI steps address every host the same way, so the
+// executable is moved to out/make/<host>/<bin> once it has been built.
+function place(at, bin, host) {
+  const dir = path.join(out, host)
+  const dst = path.join(dir, bin + path.extname(at))
+
+  if (at === dst) return dst
+
+  fs.mkdirSync(dir, { recursive: true })
+  fs.renameSync(at, dst)
+
+  const from = path.dirname(at)
+
+  if (from !== dir && fs.readdirSync(from).length === 0) fs.rmdirSync(from)
+
+  return dst
+}
+
+function fail(message) {
+  console.error(message)
+  process.exit(1)
 }
