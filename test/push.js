@@ -294,3 +294,56 @@ test('a versioned link that the log cannot satisfy fails', async (t) => {
 
   t.exception(() => cloneUrlAndLog(ctx, ahead, 'ahead'), /Version not available/)
 })
+
+test('a branch comes back with a link to open a change for it, every push', async (t) => {
+  const ctx = await setup(t)
+  const first = ctx.git(['push', ctx.url, 'main'])
+  t.ok(first.includes('?/cr/main'), 'the helper offers for any branch: only Gear knows the trunk')
+
+  ctx.git(['checkout', '-q', '-b', 'work'])
+  ctx.write('b.txt', 'two\n')
+  ctx.git(['add', '-A'])
+  ctx.git(['commit', '-qm', 'two'])
+
+  const said = ctx.git(['push', ctx.url, 'work'])
+  t.ok(/Open a change for 'work' by visiting:/.test(said), 'the push offers one: ' + said.trim())
+  t.ok(said.includes('?/cr/work'), 'at the repo link with the ref on it')
+
+  ctx.write('b.txt', 'three\n')
+  ctx.git(['add', '-A'])
+  ctx.git(['commit', '-qm', 'three'])
+  const again = ctx.git(['push', ctx.url, 'work'])
+  t.ok(
+    again.includes('?/cr/work'),
+    'and again, because the change may not be open yet: ' + again.trim()
+  )
+
+  ctx.git(['commit', '-q', '--amend', '-m', 'three again'])
+  const forced = ctx.git(['push', '-f', ctx.url, 'work'])
+  t.ok(forced.includes('?/cr/work'), 'and after a force-push, which rewrites the line of work')
+})
+
+test('a branch pushed to a remote that had nothing is still offered a change', async (t) => {
+  const ctx = await setup(t)
+
+  ctx.git(['checkout', '-q', '-b', 'work'])
+  ctx.write('b.txt', 'two\n')
+  ctx.git(['add', '-A'])
+  ctx.git(['commit', '-qm', 'two'])
+
+  const said = ctx.git(['push', ctx.url, 'work'])
+  t.ok(said.includes('?/cr/work'), 'a fresh remote offers one too: ' + said.trim())
+})
+
+test('a ref with a slash keeps its shape in the link', async (t) => {
+  const ctx = await setup(t)
+  ctx.git(['push', ctx.url, 'main'])
+
+  ctx.git(['checkout', '-q', '-b', 'fix/thing'])
+  ctx.write('b.txt', 'two\n')
+  ctx.git(['add', '-A'])
+  ctx.git(['commit', '-qm', 'two'])
+
+  const said = ctx.git(['push', ctx.url, 'fix/thing'])
+  t.ok(said.includes('?/cr/fix/thing'), 'the ref reads as a path, not as an escape: ' + said.trim())
+})

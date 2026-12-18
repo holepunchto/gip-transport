@@ -35,6 +35,7 @@ function makePear(dir) {
 
 const LOCK_TIMEOUT = 120000
 const LOCK_RETRY = 50
+const EXIT_TIMEOUT = 5000
 
 // Take the store, or hand the session to whoever has it. The open is what decides: two helpers
 // starting together both see a free lock, so asking first and opening second loses the race.
@@ -113,13 +114,21 @@ const main = async () => {
     code = 1
   } finally {
     gip._debug('Closing gip')
-    // close() would wait for an open still in flight, and that can be a download git no
-    // longer wants. Exiting is what releases the store then.
-    if (gip.opened) await gip.close()
-    // The store is ours, and another helper may be running its session through us. Closing it
-    // waits for those to finish; exiting first would strand them.
-    await db.close().catch(() => {})
-    if (pear !== null) await pear.close()
+
+    const shutdown = async () => {
+      if (gip.opened) await gip.close()
+      await db.close().catch(() => {})
+      if (pear !== null) await pear.close()
+    }
+
+    let timer = null
+    const stranded = new Promise((resolve) => {
+      timer = setTimeout(resolve, EXIT_TIMEOUT)
+    })
+
+    await Promise.race([shutdown(), stranded])
+    clearTimeout(timer)
+
     process.exit(code)
   }
 }

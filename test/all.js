@@ -8,6 +8,7 @@ async function runTests() {
   test.pause()
 
   await import('./args.js')
+  await import('./hop.js')
   await import('./local.js')
   await import('./pinned.js')
   await import('./push.js')
