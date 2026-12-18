@@ -47,6 +47,50 @@ gip new my-repo
 git remote add origin git+pear://<key>/my-repo
 ```
 
+### Redirects
+
+`<key>` may be a repo core key or represent repo publisher redirect to a repo core key:
+
+```bash
+git clone git+pear://<key>/<name>
+```
+
+Pinned `fork` and `length` rides through the redirect to the repo:
+
+```
+git+pear://<fork>.<length>.<key>/<name>  ->  git+pear://<fork>.<length>.<repo key>/<name>
+```
+
+Given `key` and `name`, a reader resolves:
+
+1. `boot ← Hypercore.key({ version: 1, signers: [{ publicKey: key }] })`
+2. `writers ← [boot]`, `i ← 0`, `seen ← { key }`, `hops ← 0`, `found ← ∅`
+3. `i = writers.length` → go to 11
+4. `core ← replicate(writers[i])`, `j ← core.length - 1`
+5. `j < 0` → `i ← i + 1`, go to 3
+6. `op ← decode(core[j])`, `j ← j - 1`
+7. `op.kind = LINK` ∧ `op.baseKey = boot` → append `op.writerCoreKey` to `writers` if absent, go to 5
+8. `op.kind ≠ LISTING` ∨ `op.name ≠ name` → go to 5
+9. `op.revoked` → return ∅
+10. `found = ∅` → `found ← op`; `i ← i + 1`, go to 3
+11. `found = ∅` → return ∅
+12. `found.publisher` → `hops = 256` ∨ `found.key ∈ seen` → fail; else `seen ← seen + found.key`, `hops ← hops + 1`, `key ← found.key`, go to 1
+13. open `found.key`, carrying the link's `fork`/`length` through unchanged
+
+Two op codes and two records:
+
+```
+block    uint version = 2, clock, uint batch, optionalBuffer value   (autobase oplog framing)
+value    uint kind, body
+
+LINK     kind = 1   fixed32 baseKey, fixed32 writerCoreKey
+LISTING  kind = 2   string namespace, string name, fixed32 key,
+                    bool revoked, bool publisher
+```
+
+`kind > 2` is skipped without being decoded. Any field a record carries beyond those above
+follows them, and is never parsed.
+
 ### Push & Fetch
 
 Works like any git remote:
@@ -167,6 +211,11 @@ View current config:
 gip config
 gip config get blind-peers
 ```
+
+### Redirects Off
+
+A key in a link may name a publisher rather than a repo, and gip follows the redirect by
+default. Pass `redirects: false` to `GipLocalDB` to open keys as repos only.
 
 ### Storage
 

@@ -3,7 +3,7 @@
   "version": "3.2.1",
   "productName": "gip",
   "upgrade": "pear://gipjk71nbuj3zasm4ywczb93zqk5xbfup16c6d5j8w8yeja4ob6o",
-  "description": "Git remote helper for P2P remotes — no server, just peers.",
+  "description": "Git remote helper for P2P remotes \u2014 no server, just peers.",
   "bin": {
     "git-remote-git+pear": "bin.js",
     "gip": "bin-tui.js",
@@ -21,7 +21,8 @@
       "types": "./index.d.ts",
       "require": "./index.cjs",
       "import": "./index.mjs"
-    }
+    },
+    "./hop": "./lib/hop.js"
   },
   "scripts": {
     "test": "npm run test:node && npm run test:bare",
